@@ -34,6 +34,7 @@
   .foot code{background:#efe6ec;padding:1px 5px;border-radius:4px}
   @media print{body{background:#fff}.badge{display:none}.wrap{padding:0}}
   @media(max-width:640px){th,td{padding:8px 6px;font-size:.8rem}.head h1{font-size:1.4rem}.corner{font-size:.72rem}}
+  .de{font-size:.72em;color:var(--gris-moyen);font-weight:400;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -47,7 +48,7 @@
   <table>
     <tr>
       <td class="corner" rowspan="2">
-        <b>SAM plafonné</b> = Salaire Annuel Moyen des <b>10 meilleures années</b>, chaque salaire plafonné au PASS.
+        <b>SAM plafonné</b> = Salaire Annuel Moyen des <b><span id="samAnnees">10</span> meilleures années</b>, chaque salaire plafonné au PASS.
         <br><span class="pass" id="passCell">PASS = …</span>
       </td>
       <th class="cat-h">Catégorie 1</th>
@@ -60,7 +61,7 @@
       <td class="cat-desc">Incapacité à exercer une quelconque activité <b>+ nécessité d'assistance d'une tierce personne</b></td>
     </tr>
     <tr class="r-taux">
-      <td class="rowlabel">Calcul de la pension (% du salaire annuel moyen des 10 meilleures années)</td>
+      <td class="rowlabel">Calcul de la pension (% du salaire annuel moyen des <span id="samAnnees2">10</span> meilleures années)</td>
       <td class="val" id="taux1">…</td>
       <td class="val" id="taux2">…</td>
       <td class="val" id="taux3">…</td>
@@ -91,8 +92,10 @@
 const SUPABASE_URL="https://ibkvyjlglwufxvzxnysa.supabase.co";
 const SUPABASE_ANON_KEY="sb_publishable_xUfZHSOHf4TnBRRyzU_qJA_TcXIMSKX";
 const DEFAULTS={pass:48060,inv_taux_cat1:0.30,inv_taux_cat2:0.50,
-  inv_pension_min:338.31,inv_pension_max_cat1:1201.50,inv_pension_max_cat2:2002.50,inv_mtp:1298.44};
+  inv_pension_min:338.31,inv_pension_max_cat1:1201.50,inv_pension_max_cat2:2002.50,inv_mtp:1298.44,inv_sam_annees:10};
 let P=Object.assign({},DEFAULTS),DATE_EFFET=null;
+const DE={};const AUJ=new Date().toLocaleDateString('sv-SE');
+const de=k=>DE[k]?' <small class="de">(depuis le '+fmtDate(DE[k])+')</small>':'';
 const eur=n=>(Math.round(n*100)/100).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+" €";
 const eur0=n=>Math.round(n).toLocaleString('fr-FR')+" €";
 const pct=t=>(t*100).toLocaleString('fr-FR',{maximumFractionDigits:2})+" %";
@@ -102,28 +105,29 @@ const set=(id,html)=>document.getElementById(id).innerHTML=html;
 async function load(){
   const txt=document.getElementById('srcText'),badge=document.getElementById('srcBadge');
   try{
-    const url=SUPABASE_URL+"/rest/v1/parametres_prevoyance?select=cle,valeur,date_effet&apikey="+encodeURIComponent(SUPABASE_ANON_KEY);
+    const url=SUPABASE_URL+"/rest/v1/parametres_prevoyance?select=cle,valeur,date_effet&date_effet=lte."+AUJ+"&order=date_effet.asc&apikey="+encodeURIComponent(SUPABASE_ANON_KEY);
     const r=await fetch(url); if(!r.ok) throw 0;
-    (await r.json()).forEach(o=>{P[o.cle]=Number(o.valeur);if(o.date_effet&&(!DATE_EFFET||o.date_effet>DATE_EFFET))DATE_EFFET=o.date_effet;});
-    badge.classList.add('live'); txt.textContent="Valeurs à jour depuis Supabase";
+    (await r.json()).forEach(o=>{P[o.cle]=Number(o.valeur);DE[o.cle]=o.date_effet;if(o.date_effet&&(!DATE_EFFET||o.date_effet>DATE_EFFET))DATE_EFFET=o.date_effet;});
+    badge.classList.add('live'); txt.textContent="Valeurs à jour, lues dans les paramètres du LMS";
   }catch(e){ txt.textContent="Valeurs par défaut — Supabase non connecté"; }
   render();
 }
 
 function render(){
-  document.getElementById('dateEffet').textContent = DATE_EFFET ? "(au "+fmtDate(DATE_EFFET)+")" : "";
-  set("passCell","PASS = "+eur0(P.pass));
+  document.getElementById('dateEffet').textContent = "— valeurs en vigueur au "+fmtDate(AUJ);
+  set("passCell","PASS = "+eur0(P.pass)+de('pass'));
+  set("samAnnees",P.inv_sam_annees); set("samAnnees2",P.inv_sam_annees);
   // Taux
-  set('taux1',pct(P.inv_taux_cat1));
-  set('taux2',pct(P.inv_taux_cat2));
+  set('taux1',pct(P.inv_taux_cat1)+de('inv_taux_cat1'));
+  set('taux2',pct(P.inv_taux_cat2)+de('inv_taux_cat2'));
   set('taux3',pct(P.inv_taux_cat2)+' <span class="plus">+</span> <span class="mtp">MTP</span>');
   // Minimum (cat.3 = min + MTP)
-  set('min1',eur(P.inv_pension_min));
+  set('min1',eur(P.inv_pension_min)+de('inv_pension_min'));
   set('min2',eur(P.inv_pension_min));
-  set('min3',eur(P.inv_pension_min)+' <span class="plus">+</span> <span class="mtp">'+eur(P.inv_mtp)+'</span>');
+  set('min3',eur(P.inv_pension_min)+' <span class="plus">+</span> <span class="mtp">'+eur(P.inv_mtp)+'</span>'+de('inv_mtp'));
   // Maximum (cat.3 = max cat.2 + MTP)
-  set('max1',eur(P.inv_pension_max_cat1));
-  set('max2',eur(P.inv_pension_max_cat2));
+  set('max1',eur(P.inv_pension_max_cat1)+de('inv_pension_max_cat1'));
+  set('max2',eur(P.inv_pension_max_cat2)+de('inv_pension_max_cat2'));
   set('max3',eur(P.inv_pension_max_cat2)+' <span class="plus">+</span> <span class="mtp">'+eur(P.inv_mtp)+'</span>');
 }
 load();
